@@ -3,7 +3,7 @@ import { GoogleGenAI } from "@google/genai";
 let cachedClient: GoogleGenAI | null = null;
 
 export function getGeminiModel(): string {
-  return process.env.GEMINI_MODEL || "gemini-2.5-flash-lite";
+  return process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 }
 
 export function getGeminiClient(): GoogleGenAI {

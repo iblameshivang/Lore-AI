@@ -37,8 +37,14 @@ export async function getAuthorizedLawyerCaseContext(caseId: string) {
     throw new Error("Case not found or you do not have access to it.");
   }
 
-  if (caseRow.lawyer_id !== user.id) {
-    throw new Error("Forbidden. Only the assigned lawyer can run AI analysis.");
+  const { data: userProfile } = await supabase
+    .from("users")
+    .select("role")
+    .eq("id", user.id)
+    .single();
+
+  if (!userProfile || userProfile.role !== "lawyer") {
+    throw new Error("Forbidden. Only lawyers can run AI analysis.");
   }
 
   const qaText = (caseRow.case_intake_answers ?? [])

@@ -74,6 +74,29 @@ function LawyerCaseWorkspaceContent({
   const [apptNotes, setApptNotes] = useState("");
   const [apptSaved, setApptSaved] = useState(false);
 
+  // Case Details AI Summary state
+  const [summaryText, setSummaryText] = useState<string | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+
+  const generateCaseSummary = async (caseId: string, regenerate = false) => {
+    setSummaryLoading(true);
+    try {
+      const res = await fetch("/api/ai/overview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ caseId, regenerate }),
+      });
+      const data = await res.json();
+      if (res.ok && data.overview) {
+        setSummaryText(data.overview);
+      }
+    } catch {
+      // Keep fallback description if AI summary fails
+    } finally {
+      setSummaryLoading(false);
+    }
+  };
+
   useEffect(() => {
     fetchSharedCases().then((all) => {
       const found = all.find((c) => c.id === id) ?? all[0] ?? null;
@@ -82,6 +105,11 @@ function LawyerCaseWorkspaceContent({
         setApptDate(found.appointment.date);
         setApptTime(found.appointment.time);
         setApptNotes(found.appointment.notes);
+      }
+      if (found?.aiOverview) {
+        setSummaryText(found.aiOverview);
+      } else if (found?.id) {
+        generateCaseSummary(found.id, false);
       }
     });
 
@@ -594,15 +622,35 @@ function LawyerCaseWorkspaceContent({
 
         {/* RIGHT COLUMN: Case Context & Appointments */}
         <aside className="lg:col-span-3 border-t lg:border-t-0 lg:border-l border-border-warm bg-surface-white p-5 overflow-y-auto space-y-6">
-          {/* Concise Case Details */}
+          {/* AI-Generated Case Details Summary */}
           <div className="space-y-3">
-            <h2 className="text-sm font-semibold text-ink-black">
-              Case Details
-            </h2>
-            <div className="rounded-xl border border-border-warm bg-offwhite p-4 text-xs">
-              <p className="text-ink-black leading-relaxed">
-                {currentCase.description}
-              </p>
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-ink-black">
+                Case Details
+              </h2>
+              <button
+                type="button"
+                disabled={summaryLoading}
+                onClick={() => generateCaseSummary(currentCase.id, true)}
+                className="text-[11px] font-medium px-2.5 py-1 rounded border border-border-warm bg-beige text-ink-brown hover:bg-beige-dark disabled:opacity-60"
+              >
+                {summaryLoading ? "Summarizing..." : "Regenerate"}
+              </button>
+            </div>
+            <div className="rounded-xl border border-border-warm bg-offwhite p-4 text-xs max-h-80 overflow-y-auto">
+              {summaryLoading && !summaryText ? (
+                <p className="text-ink-muted">
+                  Generating AI case summary from client intake...
+                </p>
+              ) : summaryText ? (
+                <div className="text-ink-black whitespace-pre-wrap leading-relaxed">
+                  {summaryText}
+                </div>
+              ) : (
+                <p className="text-ink-black leading-relaxed">
+                  {currentCase.description}
+                </p>
+              )}
             </div>
           </div>
 

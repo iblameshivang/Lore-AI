@@ -24,16 +24,15 @@ export async function POST(request: Request) {
       );
     }
 
-    const { data: caseRow } = await supabase
-      .from("cases")
-      .select("id, lawyer_id")
-      .eq("id", caseId)
-      .eq("lawyer_id", user.id)
+    const { data: userProfile } = await supabase
+      .from("users")
+      .select("role")
+      .eq("id", user.id)
       .single();
 
-    if (!caseRow) {
+    if (!userProfile || userProfile.role !== "lawyer") {
       return NextResponse.json(
-        { error: "Case not found or access denied." },
+        { error: "Forbidden. Only lawyers can upload resources." },
         { status: 403 }
       );
     }

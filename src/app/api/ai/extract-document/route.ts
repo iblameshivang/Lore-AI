@@ -35,15 +35,15 @@ export async function POST(request: Request) {
       );
     }
 
-    const { data: caseRow } = await supabase
-      .from("cases")
-      .select("lawyer_id")
-      .eq("id", doc.case_id)
+    const { data: userProfile } = await supabase
+      .from("users")
+      .select("role")
+      .eq("id", user.id)
       .single();
 
-    if (!caseRow || caseRow.lawyer_id !== user.id) {
+    if (!userProfile || userProfile.role !== "lawyer") {
       return NextResponse.json(
-        { error: "Forbidden. Only the assigned lawyer can extract documents." },
+        { error: "Forbidden. Only lawyers can extract documents." },
         { status: 403 }
       );
     }
