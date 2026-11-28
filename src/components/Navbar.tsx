@@ -9,12 +9,16 @@ interface NavbarProps {
   portal?: "Client Portal" | "Lawyer Portal";
   backHref?: string;
   backLabel?: string;
+  theme?: "light" | "dark";
+  onToggleTheme?: () => void;
 }
 
 export function Navbar({
   portal,
   backHref = "/",
   backLabel = "Switch Role",
+  theme = "light",
+  onToggleTheme,
 }: NavbarProps) {
   const router = useRouter();
   const [userEmail, setUserEmail] = useState<string | null>(null);
@@ -59,6 +63,16 @@ export function Navbar({
       </div>
 
       <div className="flex items-center gap-3">
+        {onToggleTheme && (
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+            className="text-xs font-medium px-2.5 py-1.5 rounded-md border border-border-warm hover:bg-beige transition-colors"
+          >
+            {theme === "dark" ? "☀ Light" : "🌙 Dark"}
+          </button>
+        )}
         {userEmail ? (
           <>
             <span className="text-xs text-ink-muted hidden sm:inline">

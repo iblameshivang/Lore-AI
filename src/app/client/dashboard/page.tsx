@@ -19,12 +19,38 @@ import {
   sendCaseMessage,
   submitCaseRecord,
 } from "@/lib/supabase/caseService";
+import { buildMarketplaceLawyers } from "@/data/demoLawyers";
 
-type ClientTab = "new" | "old";
-type IntakeStage = "theory" | "lawyers" | "questions" | "review" | "submitted";
+type ClientTab = "home" | "new" | "old";
+type IntakeStage =
+  | "theory"
+  | "questions"
+  | "documents"
+  | "lawyers"
+  | "review"
+  | "submitted";
+
+interface RecommendedDoc {
+  name: string;
+  reason: string;
+  required: boolean;
+  contains: string;
+  alternativeAccepted: boolean;
+}
+
+interface StructuredSummary {
+  caseTitle: string;
+  legalCategory: string;
+  shortSummary: string;
+  importantFacts: string[];
+  partiesInvolved: string[];
+  importantDates: string[];
+  missingInformation: string[];
+  potentialLegalIssues: string[];
+}
 
 export default function ClientDashboardPage() {
-  const [activeTab, setActiveTab] = useState<ClientTab>("old");
+  const [activeTab, setActiveTab] = useState<ClientTab>("home");
   const [cases, setCases] = useState<LoreCase[]>([]);
 
   // New Case Chatbot State
@@ -34,6 +60,7 @@ export default function ClientDashboardPage() {
   const [detectedCategory, setDetectedCategory] = useState("");
   const [suggestedLawyers, setSuggestedLawyers] = useState<LawyerProfile[]>([]);
   const [expandedLawyerId, setExpandedLawyerId] = useState<string | null>(null);
+  const [viewingLawyer, setViewingLawyer] = useState<LawyerProfile | null>(null);
   const [selectedLawyer, setSelectedLawyer] = useState<LawyerProfile | null>(null);
 
   const [questions, setQuestions] = useState<string[]>([]);
@@ -47,6 +74,15 @@ export default function ClientDashboardPage() {
   const [submittedCaseId, setSubmittedCaseId] = useState<string | null>(null);
   const [selectedOldCaseId, setSelectedOldCaseId] = useState<string | null>(null);
   const [clientDmInput, setClientDmInput] = useState("");
+  const [aiLoading, setAiLoading] = useState(false);
+  const [structuredSummary, setStructuredSummary] =
+    useState<StructuredSummary | null>(null);
+  const [recommendedDocs, setRecommendedDocs] = useState<RecommendedDoc[]>([]);
+  const [currentDocIdx, setCurrentDocIdx] = useState(0);
+  const [skippedDocs, setSkippedDocs] = useState<
+    { name: string; reason: string }[]
+  >([]);
+  const [skipReasonInput, setSkipReasonInput] = useState("");
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -75,27 +111,54 @@ export default function ClientDashboardPage() {
   const handleTheorySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = theoryInput.trim();
-    if (!trimmed) return;
+    if (!trimmed || aiLoading) return;
 
-    const category = detectCaseCategory(trimmed);
-    setOriginalDescription(trimmed);
-    setDetectedCategory(category);
+    setAiLoading(true);
+    setSubmitError(null);
+
     try {
-      const lawyers = await fetchRegisteredLawyers();
-      setSuggestedLawyers(lawyers);
-    } catch {
-      setSuggestedLawyers([]);
+      const res = await fetch("/api/ai/intake/next", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          description: trimmed,
+          action: "validate_initial",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Unable to analyze your description.");
+      }
+
+      if (!data.isLegalIssue) {
+        setSubmitError(
+          data.clarificationMessage ||
+            "Please describe your legal issue or dispute in a bit more detail."
+        );
+        return;
+      }
+
+      setOriginalDescription(trimmed);
+      setDetectedCategory(data.legalCategory || detectCaseCategory(trimmed));
+      setQuestions([
+        data.firstQuestion ||
+          "Could you share when this happened and who is involved?",
+      ]);
+      setCurrentQuestionIdx(0);
+      setAnswers([]);
+      setStage("questions");
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : "Failed to analyze case."
+      );
+    } finally {
+      setAiLoading(false);
     }
-    setStage("lawyers");
   };
 
   const handleSelectLawyer = (lawyer: LawyerProfile) => {
     setSelectedLawyer(lawyer);
-    const qs = getFollowUpQuestions(detectedCategory);
-    setQuestions(qs);
-    setCurrentQuestionIdx(0);
-    setAnswers([]);
-    setStage("questions");
+    setStage("review");
   };
 
   const handleFileAttach = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -117,17 +180,77 @@ export default function ClientDashboardPage() {
   const handleAnswerSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = answerInput.trim();
-    if (!trimmed || submitting) return;
+    if (!trimmed || submitting || aiLoading) return;
 
     const currentQ = questions[currentQuestionIdx];
-    const updatedAnswers = [...answers, { question: currentQ, answer: trimmed }];
-    setAnswers(updatedAnswers);
-    setAnswerInput("");
+    setSubmitError(null);
+    setAiLoading(true);
 
-    if (currentQuestionIdx + 1 < questions.length) {
-      setCurrentQuestionIdx((prev) => prev + 1);
-    } else {
-      setStage("review");
+    try {
+      const res = await fetch("/api/ai/intake/next", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          description: originalDescription,
+          qaHistory: answers,
+          lastQuestion: currentQ,
+          lastAnswer: trimmed,
+          action: "next_question",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Unable to process your answer.");
+      }
+
+      if (data.answerAccepted === false) {
+        setSubmitError(
+          data.clarificationMessage ||
+            "I didn't quite understand that. Could you please clarify your answer?"
+        );
+        return;
+      }
+
+      const updatedAnswers = [...answers, { question: currentQ, answer: trimmed }];
+      setAnswers(updatedAnswers);
+      setAnswerInput("");
+
+      if (!data.done && data.question && updatedAnswers.length < 5) {
+        setQuestions((prev) => [...prev, data.question]);
+        setCurrentQuestionIdx((prev) => prev + 1);
+        return;
+      }
+
+      // Done with questions -> generate structured summary & dynamic document recommendations
+      const sumRes = await fetch("/api/ai/intake/next", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          description: originalDescription,
+          qaHistory: updatedAnswers,
+          action: "summarize_and_recommend",
+        }),
+      });
+      const sumData = await sumRes.json();
+      if (sumRes.ok && sumData.summary) {
+        setStructuredSummary(sumData.summary);
+        setDetectedCategory(sumData.summary.legalCategory || detectedCategory);
+        setRecommendedDocs(sumData.recommendedDocuments ?? []);
+        setCurrentDocIdx(0);
+        setSkippedDocs([]);
+        setStage("documents");
+        return;
+      }
+
+      const realLawyers = await fetchRegisteredLawyers().catch(() => []);
+      setSuggestedLawyers(buildMarketplaceLawyers(detectedCategory, realLawyers));
+      setStage("lawyers");
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : "Failed to process answer."
+      );
+    } finally {
+      setAiLoading(false);
     }
   };
 
@@ -174,46 +297,98 @@ export default function ClientDashboardPage() {
     <div className="h-screen flex flex-col bg-offwhite overflow-hidden">
       <Navbar portal="Client Portal" />
 
-      {/* Sub-header with the two main options: New Case and Old Cases */}
-      <div className="border-b border-border-warm bg-surface-white px-8 py-3 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("new");
-              if (stage === "submitted") resetNewCase();
-            }}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-              activeTab === "new"
-                ? "bg-ink-brown text-offwhite"
-                : "bg-beige text-ink-brown hover:bg-beige-dark"
-            }`}
-          >
-            + New Case
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("old")}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-              activeTab === "old"
-                ? "bg-ink-brown text-offwhite"
-                : "bg-beige text-ink-brown hover:bg-beige-dark"
-            }`}
-          >
-            Old Cases
-          </button>
-          <Link
-            href="/client/ask-ai"
-            className="px-4 py-2 rounded-lg text-sm font-medium bg-beige text-ink-brown hover:bg-beige-dark transition-colors border border-border-warm"
-          >
-            Ask Lore AI
-          </Link>
+      {/* Sub-header with back to Home when in New/Old */}
+      {activeTab !== "home" && (
+        <div className="border-b border-border-warm bg-surface-white px-8 py-3 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab("home")}
+              className="px-3 py-1.5 rounded-lg text-xs font-medium text-ink-muted hover:text-ink-black hover:bg-beige transition-colors"
+            >
+              &larr; Home
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("new");
+                if (stage === "submitted") resetNewCase();
+              }}
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                activeTab === "new"
+                  ? "bg-ink-brown text-offwhite"
+                  : "bg-beige text-ink-brown hover:bg-beige-dark"
+              }`}
+            >
+              Create a New Case
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("old")}
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                activeTab === "old"
+                  ? "bg-ink-brown text-offwhite"
+                  : "bg-beige text-ink-brown hover:bg-beige-dark"
+              }`}
+            >
+              View Old Cases
+            </button>
+          </div>
         </div>
+      )}
 
-        <span className="text-xs text-ink-muted">Demo Client Workspace</span>
-      </div>
+      {activeTab === "home" ? (
+        <main className="flex-1 flex items-center justify-center px-6 py-12 overflow-y-auto">
+          <div className="w-full max-w-5xl grid grid-cols-1 md:grid-cols-2 gap-8">
+            <button
+              type="button"
+              onClick={() => {
+                resetNewCase();
+                setActiveTab("new");
+              }}
+              className="group text-left rounded-2xl border border-border-warm bg-surface-white p-10 md:p-12 shadow-sm hover:border-ink-brown hover:shadow-md transition-all flex flex-col justify-between min-h-[280px]"
+            >
+              <div>
+                <div className="w-14 h-14 rounded-xl bg-ink-brown text-offwhite flex items-center justify-center text-2xl font-semibold mb-6 group-hover:bg-accent-brown-hover transition-colors">
+                  +
+                </div>
+                <h1 className="text-2xl font-semibold text-ink-black mb-3">
+                  Create a New Case
+                </h1>
+                <p className="text-sm text-ink-muted leading-relaxed">
+                  Explain your legal situation, answer guided questions, attach
+                  supporting documents, and connect with a lawyer.
+                </p>
+              </div>
+              <div className="mt-8 text-sm font-semibold text-ink-brown group-hover:translate-x-1 transition-transform">
+                Start New Case &rarr;
+              </div>
+            </button>
 
-      {activeTab === "old" ? (
+            <button
+              type="button"
+              onClick={() => setActiveTab("old")}
+              className="group text-left rounded-2xl border border-border-warm bg-beige/60 p-10 md:p-12 shadow-sm hover:border-ink-brown hover:shadow-md transition-all flex flex-col justify-between min-h-[280px]"
+            >
+              <div>
+                <div className="w-14 h-14 rounded-xl bg-surface-white border border-border-warm text-ink-brown flex items-center justify-center text-xl font-semibold mb-6">
+                  &#128193;
+                </div>
+                <h2 className="text-2xl font-semibold text-ink-black mb-3">
+                  View Old Cases
+                </h2>
+                <p className="text-sm text-ink-muted leading-relaxed">
+                  Review your submitted cases, check scheduled appointments,
+                  upload documents, and message your assigned lawyer.
+                </p>
+              </div>
+              <div className="mt-8 text-sm font-semibold text-ink-brown group-hover:translate-x-1 transition-transform">
+                Open Your Cases &rarr;
+              </div>
+            </button>
+          </div>
+        </main>
+      ) : activeTab === "old" ? (
         <main className="flex-1 overflow-y-auto px-8 py-10">
           <div className="max-w-5xl mx-auto">
             <div className="mb-8">
@@ -225,47 +400,35 @@ export default function ClientDashboardPage() {
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {cases.map((item) => (
-                <div
+                <Link
                   key={item.id}
-                  onClick={() =>
-                    setSelectedOldCaseId(
-                      selectedOldCaseId === item.id ? null : item.id
-                    )
-                  }
-                  className={`rounded-xl border bg-surface-white p-6 shadow-sm flex flex-col justify-between cursor-pointer transition-all ${
-                    selectedOldCaseId === item.id
-                      ? "border-ink-brown ring-1 ring-ink-brown"
-                      : "border-border-warm hover:border-ink-brown/60"
-                  }`}
+                  href={`/client/cases/${item.id}`}
+                  className="group rounded-2xl border border-border-warm bg-surface-white p-6 shadow-sm hover:border-ink-brown hover:shadow-md transition-all flex flex-col justify-between min-h-[210px]"
                 >
                   <div>
-                    <div className="flex items-center justify-between gap-2 mb-4">
-                      <StatusBadge
-                        status={item.status === "completed" ? "completed" : "ongoing"}
-                        label={item.status === "completed" ? "Completed" : "Ongoing"}
-                      />
-                      <span className="text-xs text-ink-muted">
-                        {item.createdAt}
-                      </span>
-                    </div>
-                    <div className="text-xs font-medium uppercase tracking-wider text-ink-muted mb-1">
+                    <span className="inline-block text-[11px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-md bg-beige text-ink-brown border border-border-warm mb-4">
                       {item.category}
-                    </div>
-                    <h2 className="text-base font-semibold text-ink-black mb-2">
+                    </span>
+                    <h2 className="text-base font-semibold text-ink-black group-hover:text-ink-brown transition-colors line-clamp-2 mb-2">
                       {item.title}
                     </h2>
-                    <p className="text-sm text-ink-muted leading-relaxed line-clamp-3">
+                    <p className="text-xs text-ink-muted leading-relaxed line-clamp-2">
                       {item.description}
                     </p>
                   </div>
 
-                  <div className="mt-6 pt-4 border-t border-border-warm flex items-center justify-between text-xs font-medium text-ink-brown">
-                    <span>Case ID: {item.id.toUpperCase()}</span>
-                    <span>{item.documents.length} docs</span>
+                  <div className="mt-6 pt-4 border-t border-border-warm flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium px-2.5 py-1 rounded-md bg-offwhite border border-border-warm text-ink-muted">
+                      {item.createdAt}
+                    </span>
+                    <StatusBadge
+                      status={item.status === "completed" ? "completed" : "ongoing"}
+                      label={item.status === "completed" ? "Completed" : "Ongoing"}
+                    />
                   </div>
-                </div>
+                </Link>
               ))}
             </div>
 
@@ -476,103 +639,363 @@ export default function ClientDashboardPage() {
                   </div>
                 )}
 
-                {/* Stage 2: Three Fictional Lawyer Suggestions */}
-                {stage === "lawyers" && (
-                  <div className="space-y-4">
-                    <div>
-                      <h3 className="text-base font-semibold text-ink-black">
-                        Recommended Attorneys for {detectedCategory}
-                      </h3>
-                      <p className="text-xs text-ink-muted mt-0.5">
-                        Select an attorney to continue with follow-up intake
-                        questions.
-                      </p>
-                    </div>
-
-                    {suggestedLawyers.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-border-warm bg-surface-white p-6 text-center text-sm text-ink-muted">
-                        No registered lawyers are currently available. Please
-                        register a Lawyer account via the Lawyer Portal first.
+                {/* Stage 3b: Structured Summary + Conversational Document Collection */}
+                {stage === "documents" && (
+                  <div className="space-y-5">
+                    {structuredSummary && (
+                      <div className="rounded-xl border border-border-warm bg-surface-white p-5 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold uppercase tracking-wider text-ink-brown">
+                            Structured Case Understanding
+                          </span>
+                          <span className="text-xs px-2.5 py-0.5 rounded-full bg-beige text-ink-brown border border-border-warm">
+                            {structuredSummary.legalCategory}
+                          </span>
+                        </div>
+                        <h3 className="text-base font-semibold text-ink-black">
+                          {structuredSummary.caseTitle}
+                        </h3>
+                        <p className="text-xs text-ink-muted leading-relaxed">
+                          {structuredSummary.shortSummary}
+                        </p>
                       </div>
-                    ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      {suggestedLawyers.map((lawyer) => {
-                        const isExpanded = expandedLawyerId === lawyer.id;
+                    )}
+
+                    {recommendedDocs.length > 0 && currentDocIdx < recommendedDocs.length ? (
+                      (() => {
+                        const reqDoc = recommendedDocs[currentDocIdx];
                         return (
-                          <div
-                            key={lawyer.id}
-                            className="rounded-xl border border-border-warm bg-surface-white p-5 flex flex-col justify-between shadow-sm"
-                          >
-                            <div>
-                              <h4 className="text-sm font-semibold text-ink-black">
-                                {lawyer.name}
-                              </h4>
-                              <p className="text-xs text-ink-muted mt-0.5 mb-3">
-                                {lawyer.specialty}
-                              </p>
-
-                              <div className="space-y-1.5 text-xs border-t border-border-warm pt-3">
-                                <div className="flex justify-between">
-                                  <span className="text-ink-muted">Fee:</span>
-                                  <span className="font-medium text-ink-black">
-                                    {lawyer.fee}
-                                  </span>
-                                </div>
-                                <div className="flex justify-between">
-                                  <span className="text-ink-muted">
-                                    Experience:
-                                  </span>
-                                  <span className="font-medium text-ink-black">
-                                    {lawyer.experience}
-                                  </span>
-                                </div>
-                              </div>
-
-                              {isExpanded && (
-                                <p className="mt-3 text-xs text-ink-muted leading-relaxed bg-offwhite p-2.5 rounded-lg border border-border-warm">
-                                  {lawyer.bio}
-                                </p>
-                              )}
+                          <div className="rounded-xl border border-ink-brown/40 bg-surface-white p-5 space-y-4 shadow-sm">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-semibold text-ink-brown">
+                                Document Request {currentDocIdx + 1} of{" "}
+                                {recommendedDocs.length}
+                              </span>
+                              <span
+                                className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
+                                  reqDoc.required
+                                    ? "bg-amber-50 text-amber-800 border border-amber-200"
+                                    : "bg-beige text-ink-brown border border-border-warm"
+                                }`}
+                              >
+                                {reqDoc.required ? "Required" : "Optional"}
+                              </span>
                             </div>
 
-                            <div className="mt-4 pt-3 border-t border-border-warm flex flex-col gap-2">
+                            <div>
+                              <h4 className="text-sm font-semibold text-ink-black">
+                                {reqDoc.name}
+                              </h4>
+                              <p className="text-xs text-ink-muted mt-1">
+                                {reqDoc.reason}
+                              </p>
+                              <p className="text-[11px] text-ink-muted mt-1">
+                                <strong>Should contain:</strong> {reqDoc.contains}
+                              </p>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 pt-2">
                               <button
                                 type="button"
-                                onClick={() =>
-                                  setExpandedLawyerId(
-                                    isExpanded ? null : lawyer.id
-                                  )
-                                }
-                                className="w-full py-1.5 px-3 rounded-lg border border-border-warm text-xs font-medium text-ink-brown hover:bg-beige transition-colors"
+                                onClick={() => fileInputRef.current?.click()}
+                                className="px-4 py-2 rounded-lg bg-ink-brown text-offwhite text-xs font-medium hover:bg-accent-brown-hover"
                               >
-                                {isExpanded ? "Hide Info" : "View More Info"}
+                                + Upload Document
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleSelectLawyer(lawyer)}
-                                className="w-full py-2 px-3 rounded-lg bg-ink-brown text-offwhite text-xs font-medium hover:bg-accent-brown-hover transition-colors"
+                                onClick={() => {
+                                  setCurrentDocIdx((i) => i + 1);
+                                  setSkipReasonInput("");
+                                }}
+                                className="px-4 py-2 rounded-lg border border-border-warm bg-beige text-ink-brown text-xs font-medium hover:bg-beige-dark"
                               >
-                                Select Lawyer
+                                Next / Done with this
+                              </button>
+                            </div>
+
+                            <div className="pt-3 border-t border-border-warm flex gap-2">
+                              <input
+                                type="text"
+                                value={skipReasonInput}
+                                onChange={(e) => setSkipReasonInput(e.target.value)}
+                                placeholder="Or explain why you cannot provide this..."
+                                className="flex-1 rounded-lg border border-border-warm bg-offwhite px-3 py-1.5 text-xs text-ink-black focus:outline-none focus:border-ink-brown"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSkippedDocs((prev) => [
+                                    ...prev,
+                                    {
+                                      name: reqDoc.name,
+                                      reason:
+                                        skipReasonInput.trim() ||
+                                        "Not available at this time",
+                                    },
+                                  ]);
+                                  setSkipReasonInput("");
+                                  setCurrentDocIdx((i) => i + 1);
+                                }}
+                                className="px-3 py-1.5 rounded-lg border border-border-warm text-xs font-medium text-ink-muted hover:text-ink-black"
+                              >
+                                Skip
                               </button>
                             </div>
                           </div>
                         );
-                      })}
-                    </div>
+                      })()
+                    ) : (
+                      <div className="rounded-xl border border-border-warm bg-surface-white p-5 space-y-3">
+                        <h4 className="text-sm font-semibold text-ink-black">
+                          Document Collection Complete
+                        </h4>
+                        <p className="text-xs text-ink-muted">
+                          Received: {documents.length} file(s) &bull; Skipped:{" "}
+                          {skippedDocs.length}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const realLawyers = await fetchRegisteredLawyers();
+                              setSuggestedLawyers(
+                                buildMarketplaceLawyers(detectedCategory, realLawyers)
+                              );
+                            } catch {
+                              setSuggestedLawyers(
+                                buildMarketplaceLawyers(detectedCategory, [])
+                              );
+                            }
+                            setStage("lawyers");
+                          }}
+                          className="px-5 py-2.5 rounded-lg bg-ink-brown text-offwhite text-xs font-medium hover:bg-accent-brown-hover"
+                        >
+                          Continue to Select Lawyer &rarr;
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Stage 2: 10-Lawyer Recommendation Marketplace */}
+                {stage === "lawyers" && (
+                  <div className="space-y-4">
+                    {viewingLawyer ? (
+                      <div className="rounded-xl border border-border-warm bg-surface-white p-6 space-y-5 shadow-sm">
+                        <div className="flex items-center justify-between border-b border-border-warm pb-4">
+                          <button
+                            type="button"
+                            onClick={() => setViewingLawyer(null)}
+                            className="text-xs font-medium text-ink-brown hover:underline"
+                          >
+                            &larr; Back to Recommendations
+                          </button>
+                          <span
+                            className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full border ${
+                              viewingLawyer.isDemo
+                                ? "bg-beige text-ink-brown border-border-warm"
+                                : "bg-emerald-50 text-emerald-800 border-emerald-200"
+                            }`}
+                          >
+                            {viewingLawyer.isDemo
+                              ? "Demo Profile"
+                              : "Verified Account"}
+                          </span>
+                        </div>
+
+                        <div className="flex items-start gap-4">
+                          <div className="w-14 h-14 rounded-xl bg-ink-brown text-offwhite flex items-center justify-center font-serif font-bold text-lg shrink-0">
+                            {viewingLawyer.name
+                              .replace("Adv. ", "")
+                              .slice(0, 2)
+                              .toUpperCase()}
+                          </div>
+                          <div>
+                            <h3 className="text-lg font-semibold text-ink-black">
+                              {viewingLawyer.name}
+                            </h3>
+                            <p className="text-xs text-ink-muted">
+                              {viewingLawyer.specialty}
+                              {viewingLawyer.location
+                                ? ` • ${viewingLawyer.location}`
+                                : ""}
+                            </p>
+                            {viewingLawyer.isDemo && viewingLawyer.rating && (
+                              <p className="text-xs text-amber-700 mt-1">
+                                &#9733; {viewingLawyer.rating} ({viewingLawyer.reviewCount} illustrative reviews)
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-3 text-xs">
+                          <div className="p-3 rounded-lg bg-offwhite border border-border-warm">
+                            <span className="text-ink-muted block">Consultation Fee</span>
+                            <span className="font-semibold text-ink-black">
+                              {viewingLawyer.fee}
+                            </span>
+                          </div>
+                          <div className="p-3 rounded-lg bg-offwhite border border-border-warm">
+                            <span className="text-ink-muted block">Experience</span>
+                            <span className="font-semibold text-ink-black">
+                              {viewingLawyer.experience}
+                            </span>
+                          </div>
+                          <div className="p-3 rounded-lg bg-offwhite border border-border-warm">
+                            <span className="text-ink-muted block">Cases Handled</span>
+                            <span className="font-semibold text-ink-black">
+                              {viewingLawyer.casesHandled
+                                ? `${viewingLawyer.casesHandled} (Sample)`
+                                : "N/A"}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="text-xs space-y-2 text-ink-black">
+                          <div>
+                            <span className="font-semibold text-ink-brown block">
+                              About
+                            </span>
+                            <p className="text-ink-muted mt-0.5 leading-relaxed">
+                              {viewingLawyer.bio}
+                            </p>
+                          </div>
+                          {viewingLawyer.education && (
+                            <div>
+                              <span className="font-semibold text-ink-brown block">
+                                Education &amp; Qualifications
+                              </span>
+                              <p className="text-ink-muted mt-0.5">
+                                {viewingLawyer.education}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="pt-3 border-t border-border-warm flex gap-3">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleSelectLawyer(viewingLawyer);
+                              setViewingLawyer(null);
+                            }}
+                            className="px-5 py-2.5 rounded-lg bg-ink-brown text-offwhite text-xs font-medium hover:bg-accent-brown-hover"
+                          >
+                            Select Lawyer
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setViewingLawyer(null)}
+                            className="px-4 py-2.5 rounded-lg border border-border-warm text-xs font-medium text-ink-brown hover:bg-beige"
+                          >
+                            Back
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div>
+                          <h3 className="text-base font-semibold text-ink-black">
+                            Recommended Attorneys for {detectedCategory}
+                          </h3>
+                          <p className="text-xs text-ink-muted mt-0.5">
+                            Showing {suggestedLawyers.length} profiles (verified
+                            registered attorneys + illustrative demo profiles).
+                          </p>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                          {suggestedLawyers.map((lawyer) => (
+                            <div
+                              key={lawyer.id}
+                              className="rounded-xl border border-border-warm bg-surface-white p-5 flex flex-col justify-between shadow-sm"
+                            >
+                              <div>
+                                <div className="flex items-start justify-between gap-2 mb-3">
+                                  <div className="w-10 h-10 rounded-lg bg-ink-brown text-offwhite flex items-center justify-center font-serif font-bold text-sm shrink-0">
+                                    {lawyer.name
+                                      .replace("Adv. ", "")
+                                      .slice(0, 2)
+                                      .toUpperCase()}
+                                  </div>
+                                  <span
+                                    className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${
+                                      lawyer.isDemo
+                                        ? "bg-beige text-ink-brown border-border-warm"
+                                        : "bg-emerald-50 text-emerald-800 border-emerald-200"
+                                    }`}
+                                  >
+                                    {lawyer.isDemo
+                                      ? "Demo Profile"
+                                      : "Verified"}
+                                  </span>
+                                </div>
+
+                                <h4 className="text-sm font-semibold text-ink-black">
+                                  {lawyer.name}
+                                </h4>
+                                <p className="text-xs text-ink-muted mt-0.5 mb-2">
+                                  {lawyer.specialty}
+                                </p>
+
+                                {lawyer.isDemo && lawyer.rating && (
+                                  <p className="text-[11px] text-amber-700 mb-2">
+                                    &#9733; {lawyer.rating} ({lawyer.reviewCount} sample)
+                                  </p>
+                                )}
+
+                                <div className="space-y-1 text-xs border-t border-border-warm pt-2.5">
+                                  <div className="flex justify-between">
+                                    <span className="text-ink-muted">Fee:</span>
+                                    <span className="font-medium text-ink-black">
+                                      {lawyer.fee}
+                                    </span>
+                                  </div>
+                                  <div className="flex justify-between">
+                                    <span className="text-ink-muted">
+                                      Experience:
+                                    </span>
+                                    <span className="font-medium text-ink-black">
+                                      {lawyer.experience}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="mt-4 pt-3 border-t border-border-warm flex flex-col gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setViewingLawyer(lawyer)}
+                                  className="w-full py-1.5 px-3 rounded-lg border border-border-warm text-xs font-medium text-ink-brown hover:bg-beige transition-colors"
+                                >
+                                  View More Info
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSelectLawyer(lawyer)}
+                                  className="w-full py-2 px-3 rounded-lg bg-ink-brown text-offwhite text-xs font-medium hover:bg-accent-brown-hover transition-colors"
+                                >
+                                  Select Lawyer
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </>
                     )}
                   </div>
                 )}
 
                 {/* Stage 3: Follow-up Questions */}
-                {stage === "questions" && selectedLawyer && (
+                {stage === "questions" && (
                   <div className="space-y-4">
                     <div className="rounded-lg bg-beige/70 border border-border-warm px-4 py-3 text-xs text-ink-brown flex items-center justify-between">
                       <span>
-                        Selected Attorney:{" "}
-                        <strong>{selectedLawyer.name}</strong>
+                        Category: <strong>{detectedCategory}</strong>
                       </span>
                       <span>
-                        Question {currentQuestionIdx + 1} of {questions.length}
+                        Question {currentQuestionIdx + 1}
                       </span>
                     </div>
 
@@ -720,12 +1143,13 @@ export default function ClientDashboardPage() {
                   />
                   <button
                     type="submit"
-                    className="px-5 py-3 rounded-lg bg-ink-brown text-offwhite text-sm font-medium hover:bg-accent-brown-hover transition-colors shrink-0"
+                    disabled={aiLoading}
+                    className="px-5 py-3 rounded-lg bg-ink-brown text-offwhite text-sm font-medium hover:bg-accent-brown-hover transition-colors shrink-0 disabled:opacity-60"
                   >
-                    {stage === "theory"
+                    {aiLoading
+                      ? "Thinking..."
+                      : stage === "theory"
                       ? "Analyze Case"
-                      : currentQuestionIdx + 1 === questions.length
-                      ? "Submit Case"
                       : "Next"}
                   </button>
                 </form>

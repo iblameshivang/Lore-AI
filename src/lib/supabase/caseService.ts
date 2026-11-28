@@ -31,10 +31,11 @@ export async function fetchRegisteredLawyers(): Promise<LawyerProfile[]> {
   return data.map((row) => ({
     id: row.id,
     name: row.full_name || row.email,
-    specialty: "General Practice",
-    fee: "$250 / hr",
-    experience: "Registered Attorney",
+    specialty: "Registered Attorney",
+    fee: "Fee on consultation",
+    experience: "Verified Account",
     bio: `Registered Lore AI attorney (${row.email}).`,
+    isDemo: false,
   }));
 }
 
@@ -87,7 +88,7 @@ export async function fetchSharedCases(): Promise<LoreCase[]> {
         ai_overview,
         ai_analysis,
         case_intake_answers ( question, answer, question_order ),
-        case_documents ( id, file_name, file_type, file_size, storage_path, extraction_status ),
+        case_documents ( id, file_name, file_type, file_size, storage_path, extraction_status, requested_doc_type ),
         case_messages ( id, sender_role, content, created_at ),
         appointments ( scheduled_date, scheduled_time, notes )
       `
@@ -118,6 +119,7 @@ export async function fetchSharedCases(): Promise<LoreCase[]> {
         size: d.file_size,
         storagePath: d.storage_path,
         extractionStatus: d.extraction_status as CaseDocument["extractionStatus"],
+        requestedDocType: d.requested_doc_type ?? null,
       })),
       aiOverview: row.ai_overview ?? null,
       aiAnalysis: row.ai_analysis ?? null,
@@ -165,11 +167,20 @@ export async function submitCaseRecord(
       return addSharedCase(newCase);
     }
 
+    const isDemoLawyer = Boolean(newCase.selectedLawyer?.isDemo);
+
     const { data: insertedCase, error: caseError } = await supabase
       .from("cases")
       .insert({
         client_id: user.id,
-        lawyer_id: newCase.selectedLawyer?.id ?? null,
+        lawyer_id: isDemoLawyer ? null : (newCase.selectedLawyer?.id ?? null),
+        demo_lawyer_name: isDemoLawyer ? newCase.selectedLawyer?.name : null,
+        demo_lawyer_meta: isDemoLawyer
+          ? {
+              specialty: newCase.selectedLawyer?.specialty,
+              fee: newCase.selectedLawyer?.fee,
+            }
+          : null,
         title: newCase.title,
         description: newCase.description,
         category: newCase.category,

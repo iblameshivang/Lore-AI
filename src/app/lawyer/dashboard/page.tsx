@@ -3,124 +3,120 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Navbar } from "@/components/Navbar";
-import { StatusBadge } from "@/components/StatusBadge";
 import { LoreCase } from "@/lib/caseStore";
 import { fetchSharedCases } from "@/lib/supabase/caseService";
+import { useLawyerTheme } from "@/lib/useLawyerTheme";
 
 export default function LawyerDashboardPage() {
   const [cases, setCases] = useState<LoreCase[]>([]);
+  const { theme, toggleTheme } = useLawyerTheme();
 
   useEffect(() => {
     fetchSharedCases().then(setCases);
   }, []);
 
-  const newArrivals = cases.filter((c) => c.status === "new" || c.isNewArrival);
-  const existingCases = cases.filter((c) => c.status !== "new" && !c.isNewArrival);
+  const newCount = cases.filter((c) => c.status === "new").length;
+  const ongoingCount = cases.filter((c) => c.status === "ongoing").length;
+  const completedCount = cases.filter((c) => c.status === "completed").length;
 
   return (
-    <div className="min-h-screen flex flex-col bg-offwhite">
-      <Navbar portal="Lawyer Portal" />
+    <div
+      className={`min-h-screen flex flex-col bg-offwhite text-ink-black ${
+        theme === "dark" ? "lawyer-dark" : ""
+      }`}
+    >
+      <Navbar
+        portal="Lawyer Portal"
+        theme={theme}
+        onToggleTheme={toggleTheme}
+      />
 
-      <main className="flex-1 px-8 py-10">
-        <div className="max-w-6xl mx-auto space-y-12">
-          {/* Newly Arrived Cases Section */}
-          <section>
-            <div className="flex items-center justify-between mb-5">
-              <div>
-                <h1 className="text-2xl font-semibold text-ink-black">
-                  Newly Arrived Cases
-                </h1>
-                <p className="text-sm text-ink-muted mt-1">
-                  Incoming client matters ready for initial review.
-                </p>
+      <main className="flex-1 px-6 md:px-8 py-8">
+        <div className="max-w-5xl mx-auto space-y-8">
+          {/* Compact Heading */}
+          <div>
+            <h1 className="text-2xl font-semibold text-ink-black">
+              Lawyer Dashboard
+            </h1>
+            <p className="text-xs text-ink-muted mt-1">
+              Overview of your assigned legal matters.
+            </p>
+          </div>
+
+          {/* Three Compact Statistic Cards in One Horizontal Row */}
+          <div className="grid grid-cols-3 gap-4">
+            <div className="rounded-xl border border-border-warm bg-surface-white p-4 shadow-sm">
+              <div className="text-xs font-medium text-ink-muted">
+                New Cases
               </div>
-              <span className="text-xs font-medium px-3 py-1 rounded-full bg-beige text-ink-brown border border-border-warm">
-                {newArrivals.length} New
-              </span>
+              <div className="text-2xl font-semibold text-ink-black mt-1">
+                {newCount}
+              </div>
             </div>
+            <div className="rounded-xl border border-border-warm bg-surface-white p-4 shadow-sm">
+              <div className="text-xs font-medium text-ink-muted">
+                Ongoing Cases
+              </div>
+              <div className="text-2xl font-semibold text-ink-black mt-1">
+                {ongoingCount}
+              </div>
+            </div>
+            <div className="rounded-xl border border-border-warm bg-surface-white p-4 shadow-sm">
+              <div className="text-xs font-medium text-ink-muted">
+                Completed Cases
+              </div>
+              <div className="text-2xl font-semibold text-ink-black mt-1">
+                {completedCount}
+              </div>
+            </div>
+          </div>
 
-            {newArrivals.length === 0 ? (
+          {/* Newly Arrived Cases */}
+          <section>
+            <h2 className="text-base font-semibold text-ink-black mb-4">
+              Newly Arrived Cases
+            </h2>
+
+            {cases.length === 0 ? (
               <div className="rounded-xl border border-dashed border-border-warm bg-surface-white p-8 text-center text-sm text-ink-muted">
-                No newly submitted cases yet. Submit a case from the Client
-                Portal to see it appear here.
+                No cases assigned yet.
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                {newArrivals.map((c) => (
-                  <Link
-                    key={c.id}
-                    href={`/lawyer/cases/${c.id}`}
-                    className="group rounded-xl border border-ink-brown/30 bg-surface-white p-6 shadow-sm hover:border-ink-brown hover:shadow-md transition-all flex flex-col justify-between"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2 mb-3">
-                        <StatusBadge status={c.status} />
-                        <span className="text-xs text-ink-muted">
-                          {c.createdAt}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {cases.map((c) => {
+                  const isNew = c.status === "new";
+                  return (
+                    <Link
+                      key={c.id}
+                      href={`/lawyer/cases/${c.id}`}
+                      className="group rounded-xl border border-border-warm bg-surface-white p-5 shadow-sm hover:border-ink-brown hover:shadow-md transition-all flex flex-col justify-between"
+                    >
+                      <div>
+                        <span className="inline-block text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-md bg-beige text-ink-brown border border-border-warm mb-3">
+                          {c.category}
+                        </span>
+                        <h3 className="text-base font-semibold text-ink-black group-hover:text-ink-brown transition-colors line-clamp-2">
+                          {c.title}
+                        </h3>
+                      </div>
+
+                      <div className="mt-5 pt-3 border-t border-border-warm flex items-center justify-between text-xs">
+                        <span className="text-ink-muted">{c.createdAt}</span>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
+                            isNew
+                              ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                              : "bg-beige text-ink-muted border-border-warm"
+                          }`}
+                        >
+                          {isNew ? "New" : "Old"}
                         </span>
                       </div>
-                      <div className="text-xs font-medium uppercase tracking-wider text-ink-muted mb-1">
-                        {c.clientName} &bull; {c.category}
-                      </div>
-                      <h2 className="text-lg font-semibold text-ink-black group-hover:text-ink-brown transition-colors">
-                        {c.title}
-                      </h2>
-                    </div>
-
-                    <div className="mt-6 pt-4 border-t border-border-warm flex items-center justify-between text-xs font-medium text-ink-brown">
-                      <span>{c.documents.length} attached document(s)</span>
-                      <span className="group-hover:translate-x-1 transition-transform">
-                        Open Workspace &rarr;
-                      </span>
-                    </div>
-                  </Link>
-                ))}
+                    </Link>
+                  );
+                })}
               </div>
             )}
-          </section>
-
-          {/* Existing Demo Cases Section */}
-          <section>
-            <div className="mb-5">
-              <h2 className="text-xl font-semibold text-ink-black">
-                Active &amp; Recent Cases
-              </h2>
-              <p className="text-sm text-ink-muted mt-1">
-                Select any case to open its three-column workspace.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {existingCases.map((c) => (
-                <Link
-                  key={c.id}
-                  href={`/lawyer/cases/${c.id}`}
-                  className="group rounded-xl border border-border-warm bg-surface-white p-6 shadow-sm hover:border-ink-brown hover:shadow-md transition-all flex flex-col justify-between"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-4">
-                      <StatusBadge status={c.status} />
-                      <span className="text-xs text-ink-muted">
-                        {c.createdAt}
-                      </span>
-                    </div>
-                    <div className="text-xs font-medium uppercase tracking-wider text-ink-muted mb-1">
-                      {c.clientName}
-                    </div>
-                    <h3 className="text-base font-semibold text-ink-black group-hover:text-ink-brown transition-colors">
-                      {c.title}
-                    </h3>
-                  </div>
-
-                  <div className="mt-6 pt-4 border-t border-border-warm flex items-center justify-between text-xs font-medium text-ink-brown">
-                    <span>{c.category}</span>
-                    <span className="group-hover:translate-x-1 transition-transform">
-                      Open &rarr;
-                    </span>
-                  </div>
-                </Link>
-              ))}
-            </div>
           </section>
         </div>
       </main>

@@ -7,6 +7,7 @@ export interface CaseDocument {
   size: string;
   storagePath?: string;
   extractionStatus?: "pending" | "completed" | "failed";
+  requestedDocType?: string | null;
 }
 
 export interface CaseQA {
@@ -34,6 +35,12 @@ export interface LawyerProfile {
   fee: string;
   experience: string;
   bio: string;
+  isDemo?: boolean;
+  rating?: number;
+  reviewCount?: number;
+  casesHandled?: number;
+  location?: string;
+  education?: string;
 }
 
 export interface LoreCase {
