@@ -56,8 +56,27 @@ export default function AskLoreAiPage() {
   };
 
   useEffect(() => {
-    loadConversations();
-    fetchSharedCases().then(setCases).catch(() => {});
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/ai/client-chat");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active) {
+          setConversations(data.conversations ?? []);
+        }
+      } catch {
+        // Ignore initial load error
+      }
+    })();
+    fetchSharedCases()
+      .then((data) => {
+        if (active) setCases(data);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
 
   const selectedCase = cases.find((c) => c.id === selectedCaseId);

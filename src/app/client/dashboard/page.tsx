@@ -10,7 +10,6 @@ import {
   LawyerProfile,
   LoreCase,
   detectCaseCategory,
-  getFollowUpQuestions,
 } from "@/lib/caseStore";
 import {
   fetchRegisteredLawyers,
@@ -59,7 +58,6 @@ export default function ClientDashboardPage() {
   const [originalDescription, setOriginalDescription] = useState("");
   const [detectedCategory, setDetectedCategory] = useState("");
   const [suggestedLawyers, setSuggestedLawyers] = useState<LawyerProfile[]>([]);
-  const [expandedLawyerId, setExpandedLawyerId] = useState<string | null>(null);
   const [viewingLawyer, setViewingLawyer] = useState<LawyerProfile | null>(null);
   const [selectedLawyer, setSelectedLawyer] = useState<LawyerProfile | null>(null);
 
@@ -72,7 +70,7 @@ export default function ClientDashboardPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submittedCaseId, setSubmittedCaseId] = useState<string | null>(null);
-  const [selectedOldCaseId, setSelectedOldCaseId] = useState<string | null>(null);
+  const [selectedOldCaseId] = useState<string | null>(null);
   const [clientDmInput, setClientDmInput] = useState("");
   const [aiLoading, setAiLoading] = useState(false);
   const [structuredSummary, setStructuredSummary] =
@@ -96,7 +94,6 @@ export default function ClientDashboardPage() {
     setOriginalDescription("");
     setDetectedCategory("");
     setSuggestedLawyers([]);
-    setExpandedLawyerId(null);
     setSelectedLawyer(null);
     setQuestions([]);
     setCurrentQuestionIdx(0);

@@ -55,7 +55,6 @@ function LawyerCaseWorkspaceContent({
   const [extractingDocId, setExtractingDocId] = useState<string | null>(null);
   const [uploadingResource, setUploadingResource] = useState(false);
   const [docStatusMsg, setDocStatusMsg] = useState<string | null>(null);
-  const resourceInputRef = useRef<HTMLInputElement | null>(null);
   const chatAttachInputRef = useRef<HTMLInputElement | null>(null);
 
   // Unified Client Chat state

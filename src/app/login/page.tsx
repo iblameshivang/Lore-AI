@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Navbar } from "@/components/Navbar";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
@@ -21,7 +21,6 @@ export default function LoginPage() {
 }
 
 function LoginContent() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const portalParam = searchParams.get("portal") === "lawyer" ? "lawyer" : "client";
   const configured = isSupabaseConfigured();
@@ -61,6 +60,10 @@ function LoginContent() {
             email: cleanEmail,
             password,
             options: {
+              emailRedirectTo:
+                typeof window !== "undefined"
+                  ? `${window.location.origin}/login?portal=${portalParam}`
+                  : undefined,
               data: {
                 full_name: fullName.trim() || cleanEmail.split("@")[0],
                 role: portalParam,
@@ -90,8 +93,10 @@ function LoginContent() {
             .single();
 
           const role = profile?.role ?? portalParam;
-          router.push(role === "lawyer" ? "/lawyer/dashboard" : "/client/dashboard");
-          router.refresh();
+          window.location.assign(
+            role === "lawyer" ? "/lawyer/dashboard" : "/client/dashboard"
+          );
+          return;
         } else {
           setMessage(
             "Account created! Please check your email to confirm your address before signing in."
@@ -138,12 +143,10 @@ function LoginContent() {
           );
         }
 
-        if (profile.role === "lawyer") {
-          router.push("/lawyer/dashboard");
-        } else {
-          router.push("/client/dashboard");
-        }
-        router.refresh();
+        window.location.assign(
+          profile.role === "lawyer" ? "/lawyer/dashboard" : "/client/dashboard"
+        );
+        return;
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed.");
