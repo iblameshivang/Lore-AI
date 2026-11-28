@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Navbar } from "@/components/Navbar";
 import { StatusBadge } from "@/components/StatusBadge";
 import {
@@ -14,12 +15,13 @@ import {
 import {
   fetchRegisteredLawyers,
   fetchSharedCases,
+  getDocumentSignedUrl,
   sendCaseMessage,
   submitCaseRecord,
 } from "@/lib/supabase/caseService";
 
 type ClientTab = "new" | "old";
-type IntakeStage = "theory" | "lawyers" | "questions" | "submitted";
+type IntakeStage = "theory" | "lawyers" | "questions" | "review" | "submitted";
 
 export default function ClientDashboardPage() {
   const [activeTab, setActiveTab] = useState<ClientTab>("old");
@@ -125,41 +127,46 @@ export default function ClientDashboardPage() {
     if (currentQuestionIdx + 1 < questions.length) {
       setCurrentQuestionIdx((prev) => prev + 1);
     } else {
-      setSubmitting(true);
-      setSubmitError(null);
-      try {
-        const newId = `c-${Date.now().toString().slice(-4)}`;
-        const shortTitle =
-          originalDescription.length > 48
-            ? `${originalDescription.slice(0, 48)}...`
-            : originalDescription;
+      setStage("review");
+    }
+  };
 
-        const newCase: LoreCase = {
-          id: newId,
-          clientName: "Client",
-          title: shortTitle,
-          description: originalDescription,
-          category: detectedCategory,
-          status: "new",
-          createdAt: "Just now",
-          isNewArrival: true,
-          selectedLawyer: selectedLawyer ?? undefined,
-          answers: updatedAnswers,
-          documents,
-          directMessages: [],
-        };
+  const handleConfirmSubmit = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const newId = `c-${Date.now().toString().slice(-4)}`;
+      const shortTitle =
+        originalDescription.length > 48
+          ? `${originalDescription.slice(0, 48)}...`
+          : originalDescription;
 
-        const updatedList = await submitCaseRecord(newCase, rawFiles);
-        setCases(updatedList);
-        setSubmittedCaseId(updatedList[0]?.id ?? newId);
-        setStage("submitted");
-      } catch (err) {
-        setSubmitError(
-          err instanceof Error ? err.message : "Failed to submit case."
-        );
-      } finally {
-        setSubmitting(false);
-      }
+      const newCase: LoreCase = {
+        id: newId,
+        clientName: "Client",
+        title: shortTitle,
+        description: originalDescription,
+        category: detectedCategory,
+        status: "new",
+        createdAt: "Just now",
+        isNewArrival: true,
+        selectedLawyer: selectedLawyer ?? undefined,
+        answers,
+        documents,
+        directMessages: [],
+      };
+
+      const updatedList = await submitCaseRecord(newCase, rawFiles);
+      setCases(updatedList);
+      setSubmittedCaseId(updatedList[0]?.id ?? newId);
+      setStage("submitted");
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : "Failed to submit case."
+      );
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -195,6 +202,12 @@ export default function ClientDashboardPage() {
           >
             Old Cases
           </button>
+          <Link
+            href="/client/ask-ai"
+            className="px-4 py-2 rounded-lg text-sm font-medium bg-beige text-ink-brown hover:bg-beige-dark transition-colors border border-border-warm"
+          >
+            Ask Lore AI
+          </Link>
         </div>
 
         <span className="text-xs text-ink-muted">Demo Client Workspace</span>
@@ -284,6 +297,50 @@ export default function ClientDashboardPage() {
                         }
                       />
                     </div>
+
+                    {activeCase.answers.length > 0 && (
+                      <div className="rounded-lg border border-border-warm bg-offwhite p-4 space-y-2">
+                        <div className="text-xs font-semibold text-ink-brown">
+                          Submitted Intake Answers
+                        </div>
+                        {activeCase.answers.map((qa, i) => (
+                          <div key={i} className="text-xs space-y-0.5">
+                            <div className="font-medium text-ink-black">
+                              Q: {qa.question}
+                            </div>
+                            <div className="text-ink-muted">A: {qa.answer}</div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {activeCase.documents.length > 0 && (
+                      <div>
+                        <h4 className="text-xs font-semibold text-ink-black mb-2">
+                          Uploaded Documents
+                        </h4>
+                        <div className="flex flex-wrap gap-2">
+                          {activeCase.documents.map((doc) => (
+                            <button
+                              key={doc.id}
+                              type="button"
+                              onClick={async () => {
+                                if (!doc.storagePath) return;
+                                const url = await getDocumentSignedUrl(
+                                  doc.storagePath
+                                );
+                                if (url) {
+                                  window.open(url, "_blank", "noopener,noreferrer");
+                                }
+                              }}
+                              className="px-3 py-1.5 rounded-lg border border-border-warm bg-offwhite text-xs font-medium text-ink-brown hover:bg-beige"
+                            >
+                              {doc.title} ({doc.type})
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
                     {activeCase.appointment && (
                       <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-900">
@@ -547,7 +604,56 @@ export default function ClientDashboardPage() {
                   </div>
                 )}
 
-                {/* Stage 4: Submission Confirmation */}
+                {/* Stage 4: Review Before Submission */}
+                {stage === "review" && (
+                  <div className="rounded-xl border border-border-warm bg-surface-white p-6 space-y-4">
+                    <h3 className="text-base font-semibold text-ink-black">
+                      Review Your Case Before Submission
+                    </h3>
+                    <div className="text-xs space-y-2 text-ink-black">
+                      <div>
+                        <span className="text-ink-muted">Category:</span>{" "}
+                        <strong>{detectedCategory}</strong>
+                      </div>
+                      <div>
+                        <span className="text-ink-muted">Selected Lawyer:</span>{" "}
+                        <strong>{selectedLawyer?.name}</strong>
+                      </div>
+                      <div>
+                        <span className="text-ink-muted">Answers:</span>{" "}
+                        {answers.length} question(s) answered
+                      </div>
+                      <div>
+                        <span className="text-ink-muted">Documents:</span>{" "}
+                        {documents.length} file(s) attached
+                      </div>
+                    </div>
+                    {submitError && (
+                      <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                        {submitError}
+                      </div>
+                    )}
+                    <div className="flex items-center gap-3 pt-2">
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={handleConfirmSubmit}
+                        className="px-5 py-2.5 rounded-lg bg-ink-brown text-offwhite text-xs font-medium hover:bg-accent-brown-hover disabled:opacity-60"
+                      >
+                        {submitting ? "Submitting..." : "Submit Case"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStage("questions")}
+                        className="px-4 py-2.5 rounded-lg border border-border-warm text-xs font-medium text-ink-brown hover:bg-beige"
+                      >
+                        Back
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Stage 5: Submission Confirmation */}
                 {stage === "submitted" && (
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-6 space-y-4">
                     <div className="flex items-center gap-2 text-emerald-800 font-semibold text-base">
