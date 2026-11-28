@@ -92,6 +92,8 @@ function LawyerCaseWorkspaceContent({
         setApptTime(found.appointment.time);
         setApptNotes(found.appointment.notes);
       }
+      if (found?.aiOverview) setOverviewText(found.aiOverview);
+      if (found?.aiAnalysis) setAnalysisText(found.aiAnalysis);
     });
 
     // Load private AI Query history
@@ -124,6 +126,16 @@ function LawyerCaseWorkspaceContent({
       if (!res.ok) throw new Error(data.error || "Extraction failed.");
       setFocusedDocName(fileName);
       setDocStatusMsg(`Extracted "${fileName}" for AI Query.`);
+      setCurrentCase((prev) =>
+        prev
+          ? {
+              ...prev,
+              documents: prev.documents.map((d) =>
+                d.id === docId ? { ...d, extractionStatus: "completed" } : d
+              ),
+            }
+          : prev
+      );
     } catch (err) {
       setDocStatusMsg(
         err instanceof Error ? err.message : "Failed to extract document."
@@ -314,8 +326,20 @@ function LawyerCaseWorkspaceContent({
                     {doc.title}
                   </div>
                   <div className="mt-1 flex items-center justify-between text-xs text-ink-muted">
-                    <span>{doc.type}</span>
-                    <span>{doc.size}</span>
+                    <span>{doc.type} &bull; {doc.size}</span>
+                    {doc.extractionStatus && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                          doc.extractionStatus === "completed"
+                            ? "bg-emerald-50 text-emerald-700"
+                            : doc.extractionStatus === "failed"
+                            ? "bg-red-50 text-red-700"
+                            : "bg-amber-50 text-amber-700"
+                        }`}
+                      >
+                        {doc.extractionStatus}
+                      </span>
+                    )}
                   </div>
                   <div className="mt-2.5 flex items-center gap-2">
                     <button

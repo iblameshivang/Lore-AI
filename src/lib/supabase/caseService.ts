@@ -84,8 +84,10 @@ export async function fetchSharedCases(): Promise<LoreCase[]> {
         category,
         status,
         created_at,
+        ai_overview,
+        ai_analysis,
         case_intake_answers ( question, answer, question_order ),
-        case_documents ( id, file_name, file_type, file_size, storage_path ),
+        case_documents ( id, file_name, file_type, file_size, storage_path, extraction_status ),
         case_messages ( id, sender_role, content, created_at ),
         appointments ( scheduled_date, scheduled_time, notes )
       `
@@ -115,7 +117,10 @@ export async function fetchSharedCases(): Promise<LoreCase[]> {
         type: d.file_type,
         size: d.file_size,
         storagePath: d.storage_path,
+        extractionStatus: d.extraction_status as CaseDocument["extractionStatus"],
       })),
+      aiOverview: row.ai_overview ?? null,
+      aiAnalysis: row.ai_analysis ?? null,
       directMessages: (row.case_messages ?? []).map((m) => ({
         id: m.id,
         sender: m.sender_role as "client" | "lawyer",

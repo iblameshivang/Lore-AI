@@ -6,6 +6,7 @@ export interface CaseDocument {
   type: string;
   size: string;
   storagePath?: string;
+  extractionStatus?: "pending" | "completed" | "failed";
 }
 
 export interface CaseQA {
@@ -49,6 +50,8 @@ export interface LoreCase {
   directMessages: DirectMessage[];
   appointment?: CaseAppointment;
   isNewArrival?: boolean;
+  aiOverview?: string | null;
+  aiAnalysis?: string | null;
 }
 
 const STORAGE_KEY = "lore_ai_shared_cases_v1";
