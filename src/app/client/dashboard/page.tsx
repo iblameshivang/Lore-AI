@@ -636,6 +636,25 @@ export default function ClientDashboardPage() {
                   </div>
                 )}
 
+                {/* Preserved Q&A Chat History across all intake stages */}
+                {stage !== "theory" && answers.length > 0 && (
+                  <div className="space-y-3">
+                    {answers.map((qa, idx) => (
+                      <div key={idx} className="space-y-2">
+                        <div className="rounded-xl bg-surface-white border border-border-warm p-4 text-sm text-ink-black">
+                          <span className="text-xs font-semibold text-ink-muted block mb-1">
+                            Lore AI
+                          </span>
+                          {qa.question}
+                        </div>
+                        <div className="rounded-xl bg-ink-brown text-offwhite p-4 text-sm ml-10">
+                          {qa.answer}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 {/* Stage 3b: Structured Summary + Conversational Document Collection */}
                 {stage === "documents" && (
                   <div className="space-y-5">
@@ -995,21 +1014,6 @@ export default function ClientDashboardPage() {
                         Question {currentQuestionIdx + 1}
                       </span>
                     </div>
-
-                    {/* Previous Q&A */}
-                    {answers.map((qa, idx) => (
-                      <div key={idx} className="space-y-2">
-                        <div className="rounded-xl bg-surface-white border border-border-warm p-4 text-sm text-ink-black">
-                          <span className="text-xs font-semibold text-ink-muted block mb-1">
-                            Lore AI
-                          </span>
-                          {qa.question}
-                        </div>
-                        <div className="rounded-xl bg-ink-brown text-offwhite p-4 text-sm ml-10">
-                          {qa.answer}
-                        </div>
-                      </div>
-                    ))}
 
                     {/* Current Question */}
                     <div className="rounded-xl bg-surface-white border border-ink-brown/40 p-5 shadow-sm">
