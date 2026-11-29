@@ -155,6 +155,77 @@ function LoginContent() {
     }
   };
 
+  const handleDemoLogin = async () => {
+    if (loading) return;
+    setError(null);
+    setMessage(null);
+
+    if (!configured) {
+      setError("Supabase environment variables are not configured yet.");
+      return;
+    }
+
+    const demoEmail =
+      portalParam === "lawyer"
+        ? "lore.demo.lawyer@gmail.com"
+        : "lore.demo.client@gmail.com";
+    const demoPassword = "LoreDemoUser#129";
+    const demoName = portalParam === "lawyer" ? "Demo Lawyer" : "Demo Client";
+
+    setLoading(true);
+    try {
+      const supabase = createClient();
+
+      // Try signing in first
+      const { data: signInData, error: signInError } =
+        await supabase.auth.signInWithPassword({
+          email: demoEmail,
+          password: demoPassword,
+        });
+
+      if (!signInError && signInData.user) {
+        window.location.assign(
+          portalParam === "lawyer" ? "/lawyer/dashboard" : "/client/dashboard"
+        );
+        return;
+      }
+
+      // If demo user doesn't exist yet, create it automatically
+      const { data: signUpData, error: signUpError } =
+        await supabase.auth.signUp({
+          email: demoEmail,
+          password: demoPassword,
+          options: {
+            emailRedirectTo:
+              typeof window !== "undefined"
+                ? `${window.location.origin}/login?portal=${portalParam}`
+                : undefined,
+            data: {
+              full_name: demoName,
+              role: portalParam,
+            },
+          },
+        });
+
+      if (signUpError) throw signUpError;
+
+      if (signUpData.session && signUpData.user) {
+        window.location.assign(
+          portalParam === "lawyer" ? "/lawyer/dashboard" : "/client/dashboard"
+        );
+        return;
+      }
+
+      setMessage(
+        "Demo account created, but Supabase requires email confirmation. Please turn OFF 'Confirm email' in Supabase Auth settings."
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Demo login failed.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-offwhite">
       <Navbar />
@@ -201,6 +272,28 @@ function LoginContent() {
               {message}
             </div>
           )}
+
+          <div className="mb-5">
+            <button
+              type="button"
+              onClick={handleDemoLogin}
+              disabled={loading || !configured}
+              className="w-full py-2.5 px-4 rounded-lg border border-ink-brown bg-beige text-ink-brown text-sm font-medium hover:bg-ink-brown hover:text-offwhite transition-colors disabled:opacity-60"
+            >
+              {loading
+                ? "Connecting..."
+                : portalParam === "lawyer"
+                ? "Quick Demo Access (Lawyer)"
+                : "Quick Demo Access (Client)"}
+            </button>
+            <div className="my-4 flex items-center gap-3">
+              <div className="h-px flex-1 bg-border-warm" />
+              <span className="text-[11px] uppercase tracking-wider text-ink-muted whitespace-nowrap">
+                or use email
+              </span>
+              <div className="h-px flex-1 bg-border-warm" />
+            </div>
+          </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === "signup" && (
